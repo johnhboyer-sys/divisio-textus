@@ -103,6 +103,34 @@ struct FlattenTests {
         #expect(after * 10 >= before * 9, "folio ink \(before) -> \(after)")
     }
 
+    @Test("A folio on the crop's top row, the shift too big to fade above the lines: a longer fade, still flattened")
+    func longFade() throws {
+        var l = try Self.liftedLeaf()
+        // As above: faded to nothing above the first line alone, the shift would stretch the folio.
+        let top = 60, fh = 25
+        for k in 0..<3 { Self.paint(&l.g, l.w, 1850 + 18 * k, top, 1850 + 18 * k + 12, top + fh, 0) }
+        let before = Self.inkCount(l.g, l.w, 1840, top, 1910, top + fh)
+        let h = l.h - top
+        let rep = Flatten.analyze(Array(l.g[(top * l.w)...]), width: l.w, height: h, gutterOnRight: true,
+                                  outside: Flatten.Outside(above: Array(l.g[((top - 1) * l.w)..<(top * l.w)]))).1
+        #expect(rep.outcome == .flattened, "\(rep.outcome): \(rep.note)")
+        let im = Self.image(l.g, l.w, l.h)
+        let flat = try #require(Flatten.pages(im, regions: [(CGRect(x: 0, y: top, width: l.w, height: h), true)])?.image)
+        let g = HillClimb.gray(flat)
+        let after = Self.inkCount(g, l.w, 1830, top, 1920, top + fh + 20)
+        let onEdge = Self.inkCount(g, l.w, 1830, top, 1920, top + 1)
+        #expect(after * 10 >= before * 9 && onEdge <= Self.inkCount(l.g, l.w, 1830, top, 1920, top + 1),
+                "folio ink \(before) -> \(after), \(onEdge) on the edge row")
+        let c0 = Self.meanCurl(im), c1 = Self.meanCurl(flat)
+        #expect(c1.curl < 0.5 * c0.curl, "curl \(c0.curl) -> \(c1.curl) pt")
+        // Every glyph of the region kept, where the model moves it.
+        let cut = CGRect(x: 0, y: top, width: l.w, height: h)
+        let rb = try #require(im.cropping(to: cut)), ra = try #require(flat.cropping(to: cut))
+        let gb = Self.meanCurl(rb).glyphs, ga = Self.meanCurl(ra).glyphs
+        let check = HillClimbFlattenTests.printCheck(before: rb, after: ra, glyphsBefore: gb, glyphsAfter: ga, model: rep.model)
+        #expect(check.lost.isEmpty && check.merged.isEmpty, "lost \(check.lost.count), merged \(check.merged.count)")
+    }
+
     @Test("Review a: a tall capital by the crop's top edge stays in the crop")
     func tallCapitalAtEdge() throws {
         var l = try Self.liftedLeaf()
