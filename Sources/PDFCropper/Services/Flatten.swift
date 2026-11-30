@@ -431,12 +431,28 @@ enum Flatten {
         }
         let pushed = pushesInkOut()
         if pushed.top || pushed.bottom {
-            for (j, y) in gy.enumerated() {
-                let fade = pushed.top && y < yA ? y / max(1, yA)
-                    : pushed.bottom && y > yB ? (Double(h - 1) - y) / max(1, Double(h - 1) - yB) : 1
-                for k in gx.indices { v[j * nc + k] *= fade }
+            let v0 = v
+            // The shift fades to nothing at the edge above row `ya` and below row `yb`.
+            func fade(_ ya: Double, _ yb: Double) {
+                for (j, y) in gy.enumerated() {
+                    let f = pushed.top && y < ya ? y / max(1, ya)
+                        : pushed.bottom && y > yb ? (Double(h - 1) - y) / max(1, Double(h - 1) - yb) : 1
+                    for k in gx.indices { v[j * nc + k] = v0[j * nc + k] * f }
+                }
             }
-            let sf = steepest(v)
+            fade(yA, yB)
+            var sf = steepest(v)
+            // Too steep: a longer fade, reaching into the outer lines (they are flattened
+            // less there), by half a pitch a step, up to a third of the region at each edge.
+            var ya = yA, yb = yB, n = 0
+            while sf.slope > maxSlopeY && n < 8 {
+                n += 1
+                let na = min(ya + pitch / 2, max(yA, Double(h) / 3)), nb = max(yb - pitch / 2, min(yB, Double(h) * 2 / 3))
+                guard (pushed.top && na > ya) || (pushed.bottom && nb < yb) else { break }
+                ya = na; yb = nb
+                fade(ya, yb)
+                sf = steepest(v)
+            }
             if sf.slope > maxSlopeY {
                 rep.outcome = .unsafe; rep.note += "fade slope \(sf.slope) at \(Int(sf.x)),\(Int(sf.y))"; return (nil, rep)
             }
