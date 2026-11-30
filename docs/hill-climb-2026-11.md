@@ -379,3 +379,12 @@ Measured on main before changing anything; three of the five open items were alr
   8-bit pages 1, 2, 94, 215, 240, 244 → 1, 2; 13.99 → 12.24 MB. Cherniss: 19 pages, 20.5 → 15.1 MB.
   Every changed page checked by eye. Color and Gray byte-identical in all 8 books. The Export
   view still shows these pages gray: its 40 DPI render is not 1-bit (as in Color before).
+- Flatten left a side curved when fading the shift out at the crop's top or bottom edge
+  would stretch letters. It now fades over more rows (half a line pitch a step, up to 8 steps,
+  never past a third of the side) before giving up. Smith sides flattened: 393 → 404 (B&W
+  385 → 404); droop on curled sides 0.447 → 0.392 pt (B&W 0.487 → 0.392). Sides flattened
+  before: unchanged. Other books: only Cherniss 115R and Oesterle 49R newly flattened. Off:
+  byte-identical. Left: blank pages and plates, two-column index pages (already straight),
+  a 7-line chapter end. Codex: no defects.
+- Tests: the synthetic-book helper's font and width caches were shared by tests running at
+  once without a lock; one full run crashed (signal 11). Locked.

@@ -80,9 +80,12 @@ enum HCSynth {
 
     nonisolated(unsafe) private static var widthCache: [String: CGFloat] = [:]
     nonisolated(unsafe) private static var fontCache: [String: CTFont] = [:]
+    /// Tests run in parallel: both caches are read and written under this lock.
+    private static let cacheLock = NSLock()
 
     static func font(_ name: String, _ size: CGFloat) -> CTFont {
         let key = "\(name)|\(size)"
+        cacheLock.lock(); defer { cacheLock.unlock() }
         if let f = fontCache[key] { return f }
         let f = CTFontCreateWithName(name as CFString, size, nil)
         fontCache[key] = f
@@ -99,9 +102,12 @@ enum HCSynth {
 
     static func width(_ text: String, _ name: String, _ size: CGFloat) -> CGFloat {
         let key = "\(name)|\(size)|\(text)"
-        if let w = widthCache[key] { return w }
+        cacheLock.lock()
+        let cached = widthCache[key]
+        cacheLock.unlock()
+        if let cached { return cached }
         let w = CGFloat(CTLineGetTypographicBounds(line(text, name, size), nil, nil, nil))
-        widthCache[key] = w
+        cacheLock.lock(); widthCache[key] = w; cacheLock.unlock()
         return w
     }
 
