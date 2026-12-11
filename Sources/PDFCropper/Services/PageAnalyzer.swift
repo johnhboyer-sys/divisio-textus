@@ -155,16 +155,23 @@ enum PageAnalyzer {
         for c in stride(from: p, to: p + step * max(4, W / 50), by: step) where inside(c) {
             for y in middle where inked(c, y) { lines[y] = true }
         }
-        let innerRows = middle.filter { inner[$0] }
+        // Ink running on from the middle's top or foot, past breaks of a row or
+        // two, is bed over the sheet's corner (Freudenthal 23, 107), not numbers.
+        var lo = middle.lowerBound, hi = middle.upperBound
+        while lo < hi, (lo..<min(hi, lo + 3)).contains(where: { inner[$0] }) { lo += 1 }
+        while hi > lo, (max(lo, hi - 3)..<hi).contains(where: { inner[$0] }) { hi -= 1 }
+        let innerRows = (lo..<hi).filter { inner[$0] }
         if innerRows.count >= 4 {
             let between = innerRows.filter { y in !(max(0, y - 1)...min(H - 1, y + 1)).contains { lines[$0] } }.count
             guard 10 * between >= innerRows.count else { return nil }
         }
         // A frame's side, not a band: a rule turns in from the band's inner edge
         // and runs on across the gap (the score's synth-2-0: a frame beside a soft
-        // shadow). Leaves' edges and bed stop at the gap.
+        // shadow). Leaves' edges and bed stop at the gap. Judged inside the scan's
+        // top and foot 5%, as the columns are: bed over the sheet's corner runs in
+        // there (Freudenthal 34, 56).
         let reach = gapWidth + max(4, W / 50)
-        for y in 0..<H {
+        for y in middle {
             var k = last, run = 0, miss = 0
             while inside(k), miss <= 1, run < reach {
                 if inked(k, y) { run += miss + 1; miss = 0 } else { miss += 1 }
