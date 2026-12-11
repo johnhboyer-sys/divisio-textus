@@ -180,9 +180,10 @@ struct CropEdgeBandTests {
     static let w = AnalysisTests.width, h = AnalysisTests.height
 
     /// The real pages, as the app analyses them (HILLCLIMB_DIR).
-    @Test("Leaf edges (Freudenthal 80) and a tilted bed strip (Riezler 45, 52) are left out",
+    @Test("Leaf edges (Freudenthal 80), a tilted bed strip (Riezler 45, 52) and bed wedges (Freudenthal 56, 107) are left out",
           .enabled(if: ProcessInfo.processInfo.environment["HILLCLIMB_DIR"] != nil),
-          arguments: [("Freudenthal", 80, true, 0.045), ("Riezler", 52, false, 0.978), ("Riezler", 45, false, 0.978)])
+          arguments: [("Freudenthal", 80, true, 0.045), ("Riezler", 52, false, 0.978), ("Riezler", 45, false, 0.978),
+                      ("Freudenthal", 56, true, 0.029), ("Freudenthal", 107, false, 0.975)])
     func realBands(book: String, page: Int, left: Bool, edge: Double) throws {
         let url = try #require(HillClimb.bookURLs().first { $0.lastPathComponent.hasPrefix(book) })
         let doc = try #require(PDFDocument(url: url))
@@ -275,6 +276,62 @@ struct CropEdgeBandTests {
         let g = GrayBuffer(cgImage: img)!
         let e = PageAnalyzer.outerBand(g, text: CropRect(x: 0, y: 0, width: 0.46, height: 1), fromLeft: true, pageWidth: 0.5)
         #expect(e.map { $0 * Double(Self.w) <= 85 } ?? true, "page edge put at \(String(describing: e.map { $0 * Double(Self.w) })) px")
+    }
+
+    /// Freudenthal scans 34, 56 and 107: a black wedge of bed beyond the right
+    /// page's edge, the scan's whole height (90 px wide at the top, 35 at the foot),
+    /// white paper right beside it, and bed reaching in over the sheet's top
+    /// corner: a strip along the scan's top (`strip`, as on 34 and 56) or a block
+    /// down 6% of it beside a folio (as on 107). The text block runs to the scan's
+    /// edge, as the text finder took it on those scans. The page stops at the
+    /// wedge; the folio and text stay.
+    @Test("A slanted wedge of bed with bed over the sheet's top corner is left out", arguments: [true, false])
+    func wedgeWithBedOverCorner(strip: Bool) {
+        let w = Self.w, h = Self.h
+        let img = Fixtures.image(w, h) { c in
+            AnalysisTests.text(c, 160, 880)
+            AnalysisTests.text(c, 1100, 1780)
+            c.setFillColor(CGColor(gray: 0.02, alpha: 1))
+            c.move(to: CGPoint(x: w - 90, y: h)); c.addLine(to: CGPoint(x: w, y: h))
+            c.addLine(to: CGPoint(x: w, y: 0)); c.addLine(to: CGPoint(x: w - 35, y: 0))
+            c.closePath(); c.fillPath()
+            if strip {
+                c.fill(CGRect(x: w - 300, y: h - 8, width: 300, height: 8))
+            } else {
+                c.fill(CGRect(x: w - 110, y: h - 80, width: 20, height: 80))
+                c.setFillColor(CGColor(gray: 0.1, alpha: 1))
+                c.fill(CGRect(x: 1740, y: h - 85, width: 40, height: 25))       // the folio
+            }
+        }
+        let g = GrayBuffer(cgImage: img)!
+        let e = PageAnalyzer.outerBand(g, text: CropRect(x: 0.54, y: 0, width: 0.46, height: 1), fromLeft: false, pageWidth: 0.5)
+        let wedge = Double(strip ? w - 90 : w - 110)
+        #expect(e.map { $0 * Double(w) >= 1780 && $0 * Double(w) <= wedge + 3 } ?? false,
+                "page edge put at \(String(describing: e.map { $0 * Double(w) })) px, wedge from \(wedge)")
+    }
+
+    /// Grok review: a printed frame on a scan cut tight to it. Its left side (a
+    /// rule 8 px wide, or a double rule 20 px wide) runs from 16 px below the
+    /// scan's top to 16 px above its foot (1.2%), and its top and foot rules lie
+    /// there, in the scan's top and foot 5%; a gap, then text. A page of a spread
+    /// or a single page: the frame's side is no band beyond the page's edge.
+    @Test("A frame cut tight by the scan, its rules in the scan's top and foot 5%, is no band",
+          arguments: [(false, true), (true, true), (false, false), (true, false)])
+    func tightFrameIsNoBand(double: Bool, spread: Bool) {
+        let w = Self.w, h = Self.h, right = spread ? 920 : w - 20
+        let img = Fixtures.image(w, h) { c in
+            c.setFillColor(CGColor(gray: 0.05, alpha: 1))
+            c.fill(CGRect(x: 20, y: 16, width: 8, height: h - 32))
+            if double { c.fill(CGRect(x: 36, y: 16, width: 4, height: h - 32)) }
+            c.fill(CGRect(x: right - 8, y: 16, width: 8, height: h - 32))
+            c.fill(CGRect(x: 20, y: 16, width: right - 20, height: 8))
+            c.fill(CGRect(x: 20, y: h - 24, width: right - 20, height: 8))
+            AnalysisTests.text(c, 110, right - 90)
+        }
+        let g = GrayBuffer(cgImage: img)!
+        let e = PageAnalyzer.outerBand(g, text: CropRect(x: 0.01, y: 0, width: Double(right) / Double(w) - 0.01, height: 1),
+                                       fromLeft: true, pageWidth: spread ? 0.5 : 1)
+        #expect(e.map { $0 * Double(w) <= 20 } ?? true, "page edge put at \(String(describing: e.map { $0 * Double(w) })) px, frame from 20")
     }
 
     @Test("A picture by the page's outer edge, wider than a band, stays")
