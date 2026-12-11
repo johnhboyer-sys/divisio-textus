@@ -220,6 +220,9 @@ final class AppModel: ObservableObject {
     private var outputOrder: [Int] = []           // least recently used first
     private let outputCacheLimit = 400
     private let outputPreviewDPI: Double = 40
+    /// Whether a page drawn at the export's resolution is pure black and white, by page,
+    /// with that resolution: the small render is smoothed gray, so it cannot tell.
+    private var bitonalRenderCache: [Int: (dpi: Double, bitonal: Bool)] = [:]
 
     // Flatten pages in the Export view: the warps the export would make, measured as the
     // export measures them (at its resolution: the small render is too coarse to trace
@@ -662,9 +665,12 @@ final class AppModel: ObservableObject {
             }
         } else {
             // In black and white, a black and white scan's picture pages as Color makes them, as the export does.
-            let scanPages = enhanceMode == .blackAndWhite && (bitonalScan || PDFExporter.isBitonal(cg))
-                ? LayeredScan.Once {
-                    PDFExporter.outputImages(of: page, rendered: cg, settings: PDFExporter.colorOf(settings), bitonalScan: true)?
+            // The export asks its own render, which the small one cannot stand for: ask one at its
+            // resolution, only once a page turns out a picture.
+            let scanPages = enhanceMode == .blackAndWhite
+                ? LayeredScan.Once { [self] () -> [CGImage]? in
+                    guard bitonalScan || PDFExporter.isBitonal(cg) || bitonalRender(pdfPage, page.sourceIndex) else { return nil }
+                    return PDFExporter.outputImages(of: page, rendered: cg, settings: PDFExporter.colorOf(settings), bitonalScan: true)?
                         .enumerated().map { flattened($1, $0) }
                 }
                 : nil
@@ -680,6 +686,17 @@ final class AppModel: ObservableObject {
         outputOrder.append(page.sourceIndex)
         while outputOrder.count > outputCacheLimit { outputCache[outputOrder.removeFirst()] = nil }
         return images
+    }
+
+    /// Whether `pdfPage` drawn at the export's resolution is pure black and white.
+    private func bitonalRender(_ pdfPage: PDFPage, _ index: Int) -> Bool {
+        var settings = PDFExporter.Settings(dpi: exportDPI)
+        settings.matchScanResolution = matchScanResolution
+        let dpi = PDFExporter.renderDPI(of: pdfPage, settings: settings)
+        if let c = bitonalRenderCache[index], c.dpi == dpi { return c.bitonal }
+        let bitonal = PDFRenderer.renderCGImage(page: pdfPage, dpi: dpi).map(PDFExporter.isBitonal) ?? false
+        bitonalRenderCache[index] = (dpi, bitonal)
+        return bitonal
     }
 
     /// The warps the export would make for `page`'s output pages, once measured; until then
@@ -838,6 +855,7 @@ final class AppModel: ObservableObject {
         thumbnailOrder.removeAll()
         outputCache.removeAll()
         outputOrder.removeAll()
+        bitonalRenderCache.removeAll()
         cellCache.removeAll()
         cellOrder.removeAll()
         stackCache.removeAll()

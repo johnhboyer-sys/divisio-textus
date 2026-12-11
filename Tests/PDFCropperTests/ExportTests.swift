@@ -291,9 +291,10 @@ struct ExportTests {
         #expect(try turnedExportBits(.color, toned: true, "toned-color") == 8)
     }
 
-    @Test("In black and white a 1-bit scan's picture page comes out 1 bit; a gray scan's picture stays gray")
-    func bitonalScanPictureStaysBitonal() throws {
-        // Lines of print, and a 2 inch patch of dots (a 50% gray dithered, as a 1-bit scan shades).
+    /// A 1-bit scan of lines of print and a 2 inch patch of dots (a 50% gray dithered, as a
+    /// 1-bit scan shades), which BlackAndWhite takes for a picture. `drawn`: with a black bar
+    /// drawn over it, on whole pixels, as Freudenthal draws a rule.
+    private func bitonalPictureScan(drawn: Bool) throws -> PDFDocument {
         let w = 1000, h = 1400, rowBytes = (w + 7) / 8       // 5 x 7 inches at 200 ppi
         var bits = [UInt8](repeating: 0xFF, count: rowBytes * h)
         func ink(_ x: Int, _ y: Int) { bits[y * rowBytes + x / 8] &= ~(0x80 >> UInt8(x % 8)) }
@@ -306,14 +307,19 @@ struct ExportTests {
                                         space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGBitmapInfo(rawValue: 0),
                                         provider: provider, decode: nil, shouldInterpolate: false, intent: .defaultIntent))
         let media = CGRect(x: 0, y: 0, width: Double(w) * 72 / 200, height: Double(h) * 72 / 200)
-        // Also with a black bar drawn over it, on whole pixels (Freudenthal draws a rule): no
-        // longer a 1-bit scan to `isBitonalScan`, but its render is still black and white.
+        let url = Fixtures.writePDF("bitonal-picture-src-\(drawn).pdf", media: media, pages: [{ c in
+            c.draw(scan, in: media)
+            if drawn { c.setFillColor(gray: 0, alpha: 1); c.fill(CGRect(x: 36, y: 18, width: 72, height: 3.6)) }
+        }])
+        return try #require(PDFDocument(url: url))
+    }
+
+    @Test("In black and white a 1-bit scan's picture page comes out 1 bit; a gray scan's picture stays gray")
+    func bitonalScanPictureStaysBitonal() throws {
+        // Also with a drawn rule: no longer a 1-bit scan to `isBitonalScan`, but its render is
+        // still black and white.
         for drawn in [false, true] {
-            let url = Fixtures.writePDF("bitonal-picture-src.pdf", media: media, pages: [{ c in
-                c.draw(scan, in: media)
-                if drawn { c.setFillColor(gray: 0, alpha: 1); c.fill(CGRect(x: 36, y: 18, width: 72, height: 3.6)) }
-            }])
-            let doc = try #require(PDFDocument(url: url))
+            let doc = try bitonalPictureScan(drawn: drawn)
             #expect(PDFRenderer.isBitonalScan(try #require(doc.page(at: 0))) == !drawn)
             let page = BookPage(sourceIndex: 0, classification: .single, leftCrop: .full, leftSkew: 0.5, analyzed: true)
             for removeShadows in [false, true] {
@@ -326,6 +332,21 @@ struct ExportTests {
             }
         }
         #expect(try turnedExportBits(.blackAndWhite, toned: true, "toned-bw") == 8)
+    }
+
+    @Test("In black and white the Export view shows a 1-bit scan's picture page black and white, as the export writes it")
+    @MainActor
+    func bitonalScanPicturePreviewIsBitonal() throws {
+        // Its small render is smoothed gray; the export's render, at the scan's resolution, is not.
+        for drawn in [false, true] {
+            let m = testModel()
+            m.enhanceMode = .blackAndWhite
+            m.document = try bitonalPictureScan(drawn: drawn)
+            let page = BookPage(sourceIndex: 0, classification: .single, leftCrop: .full, leftSkew: 0.5, analyzed: true)
+            let shown = m.outputPreview(for: page)
+            #expect(!shown.isEmpty)
+            for image in shown { #expect(PDFExporter.isBitonal(image), "drawn: \(drawn)") }
+        }
     }
 
     @Test("A 1-bit scan claiming 72 ppi stays 1 bit in Color though its drawing blurs it")
