@@ -349,6 +349,32 @@ struct ExportTests {
         }
     }
 
+    @Test("The Export view follows the export's resolution for a 1-bit scan's picture page")
+    @MainActor func bitonalPicturePreviewFollowsResolution() throws {
+        // The drawn rule's page is 1-bit at the scan's 200 ppi; at 290 DPI the export writes it gray.
+        let m = testModel()
+        m.enhanceMode = .blackAndWhite
+        m.document = try bitonalPictureScan(drawn: true)
+        let doc = try #require(m.document)
+        let page = BookPage(sourceIndex: 0, classification: .single, leftCrop: .full, leftSkew: 0.5, analyzed: true)
+        func exportBits() throws -> Int {
+            var s = noOCR
+            s.enhanceMode = .blackAndWhite
+            s.dpi = m.exportDPI
+            s.matchScanResolution = m.matchScanResolution
+            let out = Fixtures.url("bitonal-preview-res.pdf")
+            _ = try PDFExporter.export(pages: [page], from: doc, to: out, settings: s)
+            return try imageBits(out)
+        }
+        m.matchScanResolution = true
+        #expect(try exportBits() == 1)
+        #expect(m.outputPreview(for: page).allSatisfy(PDFExporter.isBitonal))
+        m.matchScanResolution = false
+        m.exportDPI = 290
+        #expect(try exportBits() == 8)
+        #expect(!m.outputPreview(for: page).allSatisfy(PDFExporter.isBitonal))
+    }
+
     @Test("A 1-bit scan claiming 72 ppi stays 1 bit in Color though its drawing blurs it")
     func lowResolutionBitonalScanStaysBitonal() throws {
         // Drawn at 150 DPI from 72 ppi, the render holds grays; the scan's own image is 1 bit.

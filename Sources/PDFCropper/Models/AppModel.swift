@@ -214,8 +214,12 @@ final class AppModel: ObservableObject {
         let page: BookPage, mode: EnhanceMode, direction: ReadingDirection, removeShadows: Bool
         /// The settings the warps were measured for; nil with Flatten pages off.
         let flatten: FlattenKey?
+        /// In black and white, the export's resolution settings: they decide whether a
+        /// 1-bit scan's picture page comes out black and white. Nil in Color and Gray.
+        let resolution: Resolution?
         let images: [CGImage]
     }
+    private struct Resolution: Equatable { let dpi: Double, matchScan: Bool }
     private var outputCache: [Int: CachedOutput] = [:]
     private var outputOrder: [Int] = []           // least recently used first
     private let outputCacheLimit = 400
@@ -632,8 +636,9 @@ final class AppModel: ObservableObject {
     /// The pages Export writes for `page`, in reading order, small: the export's own
     /// steps (PDFExporter.outputImages) run on a low-resolution render.
     func outputPreview(for page: BookPage) -> [CGImage] {
+        let resolution = enhanceMode == .blackAndWhite ? Resolution(dpi: exportDPI, matchScan: matchScanResolution) : nil
         if let c = outputCache[page.sourceIndex], c.page == page, c.mode == enhanceMode, c.direction == direction,
-           c.removeShadows == removeShadows, c.flatten == (flattenPages ? flattenKey : nil) {
+           c.removeShadows == removeShadows, c.flatten == (flattenPages ? flattenKey : nil), c.resolution == resolution {
             outputOrder.removeAll { $0 == page.sourceIndex }
             outputOrder.append(page.sourceIndex)
             return c.images
@@ -669,7 +674,7 @@ final class AppModel: ObservableObject {
             // resolution, only once a page turns out a picture.
             let scanPages = enhanceMode == .blackAndWhite
                 ? LayeredScan.Once { [self] () -> [CGImage]? in
-                    guard bitonalScan || PDFExporter.isBitonal(cg) || bitonalRender(pdfPage, page.sourceIndex) else { return nil }
+                    guard bitonalScan || bitonalRender(pdfPage, page.sourceIndex) else { return nil }
                     return PDFExporter.outputImages(of: page, rendered: cg, settings: PDFExporter.colorOf(settings), bitonalScan: true)?
                         .enumerated().map { flattened($1, $0) }
                 }
@@ -681,7 +686,8 @@ final class AppModel: ObservableObject {
         }
         outputCache[page.sourceIndex] = CachedOutput(page: page, mode: enhanceMode, direction: direction,
                                                      removeShadows: removeShadows,
-                                                     flatten: flattenPages ? flattenKey : nil, images: images)
+                                                     flatten: flattenPages ? flattenKey : nil, resolution: resolution,
+                                                     images: images)
         outputOrder.removeAll { $0 == page.sourceIndex }
         outputOrder.append(page.sourceIndex)
         while outputOrder.count > outputCacheLimit { outputCache[outputOrder.removeFirst()] = nil }
@@ -694,7 +700,9 @@ final class AppModel: ObservableObject {
         settings.matchScanResolution = matchScanResolution
         let dpi = PDFExporter.renderDPI(of: pdfPage, settings: settings)
         if let c = bitonalRenderCache[index], c.dpi == dpi { return c.bitonal }
-        let bitonal = PDFRenderer.renderCGImage(page: pdfPage, dpi: dpi).map(PDFExporter.isBitonal) ?? false
+        // A render that fails is not remembered: the next look tries again.
+        guard let render = PDFRenderer.renderCGImage(page: pdfPage, dpi: dpi) else { return false }
+        let bitonal = PDFExporter.isBitonal(render)
         bitonalRenderCache[index] = (dpi, bitonal)
         return bitonal
     }
