@@ -310,6 +310,30 @@ struct CropEdgeBandTests {
                 "page edge put at \(String(describing: e.map { $0 * Double(w) })) px, wedge from \(wedge)")
     }
 
+    /// Grok review: a printed frame on a scan cut tight to it. Its left side (a
+    /// rule 8 px wide, or a double rule 20 px wide) runs from 16 px below the
+    /// scan's top to 16 px above its foot (1.2%), and its top and foot rules lie
+    /// there, in the scan's top and foot 5%; a gap, then text. A page of a spread
+    /// or a single page: the frame's side is no band beyond the page's edge.
+    @Test("A frame cut tight by the scan, its rules in the scan's top and foot 5%, is no band",
+          arguments: [(false, true), (true, true), (false, false), (true, false)])
+    func tightFrameIsNoBand(double: Bool, spread: Bool) {
+        let w = Self.w, h = Self.h, right = spread ? 920 : w - 20
+        let img = Fixtures.image(w, h) { c in
+            c.setFillColor(CGColor(gray: 0.05, alpha: 1))
+            c.fill(CGRect(x: 20, y: 16, width: 8, height: h - 32))
+            if double { c.fill(CGRect(x: 36, y: 16, width: 4, height: h - 32)) }
+            c.fill(CGRect(x: right - 8, y: 16, width: 8, height: h - 32))
+            c.fill(CGRect(x: 20, y: 16, width: right - 20, height: 8))
+            c.fill(CGRect(x: 20, y: h - 24, width: right - 20, height: 8))
+            AnalysisTests.text(c, 110, right - 90)
+        }
+        let g = GrayBuffer(cgImage: img)!
+        let e = PageAnalyzer.outerBand(g, text: CropRect(x: 0.01, y: 0, width: Double(right) / Double(w) - 0.01, height: 1),
+                                       fromLeft: true, pageWidth: spread ? 0.5 : 1)
+        #expect(e.map { $0 * Double(w) <= 20 } ?? true, "page edge put at \(String(describing: e.map { $0 * Double(w) })) px, frame from 20")
+    }
+
     @Test("A picture by the page's outer edge, wider than a band, stays")
     func pictureByEdgeStays() {
         // A grey-toned picture x 40 to 280 (12%), y 100 to 1200, a gap, then text.

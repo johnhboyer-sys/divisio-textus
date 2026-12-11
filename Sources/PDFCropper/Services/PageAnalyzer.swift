@@ -167,17 +167,20 @@ enum PageAnalyzer {
         }
         // A frame's side, not a band: a rule turns in from the band's inner edge
         // and runs on across the gap (the score's synth-2-0: a frame beside a soft
-        // shadow). Leaves' edges and bed stop at the gap. Judged away from the scan's
-        // top and foot 5%, as the columns are: bed over the sheet's corner runs in
-        // there (Freudenthal 34, 56).
+        // shadow). Leaves' edges and bed stop at the gap. Bed over the sheet's
+        // corner turns in too, but is inked on back to the scan's top or foot,
+        // bar a row or two (Freudenthal 34, 56); a frame's rule has paper there.
         let reach = gapWidth + max(4, W / 50)
-        for y in middle {
+        for y in 0..<H {
             var k = last, run = 0, miss = 0
             while inside(k), miss <= 1, run < reach {
                 if inked(k, y) { run += miss + 1; miss = 0 } else { miss += 1 }
                 k += step
             }
-            if run >= reach { return nil }
+            guard run >= reach else { continue }
+            let c = last + step * (reach / 2)
+            let toEdge = y < H / 2 ? 0..<y : (y + 1)..<H
+            if toEdge.filter({ !inked(c, $0) }).count > 2 { return nil }
         }
         // Print beyond the gap: the band is not the whole block.
         var k = x
