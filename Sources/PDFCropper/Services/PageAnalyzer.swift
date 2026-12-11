@@ -167,7 +167,7 @@ enum PageAnalyzer {
         }
         // A frame's side, not a band: a rule turns in from the band's inner edge
         // and runs on across the gap (the score's synth-2-0: a frame beside a soft
-        // shadow). Leaves' edges and bed stop at the gap. Judged inside the scan's
+        // shadow). Leaves' edges and bed stop at the gap. Judged away from the scan's
         // top and foot 5%, as the columns are: bed over the sheet's corner runs in
         // there (Freudenthal 34, 56).
         let reach = gapWidth + max(4, W / 50)
