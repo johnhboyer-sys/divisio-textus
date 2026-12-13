@@ -87,6 +87,30 @@ struct CCITTTests {
         return changed
     }
 
+    @Test("A page whose text layer takes a fallback font is still recoded")
+    func withFallbackFont() throws {
+        // A character the text layer's font lacks (Cherniss: Geeza Pro, Lucida Grande)
+        // makes Quartz list an object as in use at offset 0, with nothing there.
+        let image = Self.bits(900, 600) { _, _ in false }
+        let media = CGRect(x: 0, y: 0, width: 900 * 72 / 300.0, height: 600 * 72 / 300.0)
+        let box = CGRect(x: 0.1, y: 0.5, width: 0.5, height: 0.05)
+        let line = OCRService.Line(text: "criticism ا ب", box: box, words: [
+            OCRService.Word(text: "criticism", box: CGRect(x: 0.1, y: 0.5, width: 0.3, height: 0.05)),
+            OCRService.Word(text: "ا", box: CGRect(x: 0.45, y: 0.5, width: 0.05, height: 0.05)),
+            OCRService.Word(text: "ب", box: CGRect(x: 0.55, y: 0.5, width: 0.05, height: 0.05))])
+        let url = Fixtures.writePDF("fallback-font.pdf", media: media, pages: [{ ctx in
+            ctx.draw(image, in: media)
+            PDFExporter.drawTextLayer([line], in: ctx, pageSize: media.size, font: PDFExporter.makeTextLayerFont())
+        }])
+        let tail = String(decoding: try Data(contentsOf: url).suffix(4096), as: UTF8.self)
+        #expect(tail.contains("0000000000 00000 n"), "the case no longer arises as it did")
+        let before = try #require(Self.rendered(url))
+        #expect(PDFCCITT.recompress(at: url, jbig2: false))
+        #expect(Self.filter(url) == "CCITTFaxDecode")
+        #expect(Self.rendered(url) == before)
+        #expect(PDFDocument(url: url)?.page(at: 0)?.string?.contains("criticism") == true)
+    }
+
     @Test("Pages recoded as Group 4 draw every pixel the same")
     func patterns() throws {
         // Even rows of marks repeat, and Flate may win there: recoded or not, the same pixels.

@@ -59,8 +59,10 @@ enum PDFCCITT {
             let f = e.split(separator: " ", omittingEmptySubsequences: true)
             guard f.count >= 3, f[0].count == 10, f[1].count == 5, let off = Int(f[0]) else { return nil }
             entries.append(String(e.prefix(18)))
-            if f[2].hasPrefix("n") {
-                guard off > 0, off < xref else { return nil }
+            // With a text layer Quartz lists a few objects as in use at offset 0: none is
+            // there and nothing refers to them. Their entries are written back as they are.
+            if f[2].hasPrefix("n"), off != 0 {
+                guard off < xref else { return nil }
                 objects.append(Object(number: k, offset: off, end: 0))
             }
             pos += 20
